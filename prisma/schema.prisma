@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String?
+  email         String   @unique
+  password      String
+  role          Role     @default(REVIEWER)
+  createdAt     DateTime @default(now())
+  assignedBriefs Brief[] @relation("AssignedBriefs")
+  events        Event[]
+}
+
+enum Role {
+  ADMIN
+  REVIEWER
+}
+
+model Brief {
+  id           String      @id @default(cuid())
+  title        String
+  description  String      @db.Text
+  budgetRange  BudgetRange
+  urgency      Urgency
+  contactName  String
+  contactEmail String
+  source       BriefSource @default(FORM)
+  stage        Stage       @default(NEW)
+  assignedToId String?
+  assignedTo   User?       @relation("AssignedBriefs", fields: [assignedToId], references: [id])
+  analysis     Analysis?
+  events       Event[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  // Kanban groupBy stage + ordered fetches (pipeline page)
+  @@index([stage, createdAt])
+  // Reviewer filtering — WHERE assignedToId = ? AND stage = ?
+  @@index([assignedToId, stage])
+  // Cursor pagination — ORDER BY createdAt DESC, id DESC
+  @@index([createdAt, id])
+  // Analytics groupBy source (FORM vs WEBHOOK)
+  @@index([source])
+}
+
+model Analysis {
+  id             String         @id @default(cuid())
+  briefId        String         @unique
+  brief          Brief          @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  features       String[]
+  category       ProjectCategory
+  effortMin      Int
+  effortMax      Int
+  techStack      String[]
+  complexity     Int
+  overrideReason String?
+  overriddenAt   DateTime?
+  overriddenById String?
+  status         AnalysisStatus @default(PENDING)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model Event {
+  id        String    @id @default(cuid())
+  briefId   String
+  brief     Brief     @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     User?     @relation(fields: [actorId], references: [id])
+  type      EventType
+  payload   Json      @default("{}")
+  createdAt DateTime  @default(now())
+
+  // Timeline + notes queries — WHERE briefId = ? ORDER BY createdAt ASC
+  @@index([briefId, createdAt])
+}
+
+enum BudgetRange {
+  UNDER_5K
+  BETWEEN_5K_15K
+  BETWEEN_15K_50K
+  ABOVE_50K
+}
+
+enum Urgency {
+  ASAP
+  WITHIN_1_MONTH
+  WITHIN_3_MONTHS
+  FLEXIBLE
+}
+
+enum BriefSource {
+  FORM
+  WEBHOOK
+}
+
+enum Stage {
+  NEW
+  UNDER_REVIEW
+  PROPOSAL_SENT
+  WON
+  ARCHIVED
+}
+
+enum ProjectCategory {
+  WEB_APP
+  MOBILE
+  AI_ML
+  AUTOMATION
+  INTEGRATION
+}
+
+enum AnalysisStatus {
+  PENDING
+  PROCESSING
+  COMPLETE
+  FAILED
+}
+
+enum EventType {
+  STAGE_CHANGE
+  NOTE
+  ASSIGNMENT
+  ANALYSIS_COMPLETE
+  ANALYSIS_FAILED
+  OVERRIDE
+}
